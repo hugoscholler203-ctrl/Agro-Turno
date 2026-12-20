@@ -1,0 +1,6 @@
+{
+  "name": "AgroTurno",
+  "description": "Gestión de citas y reservas automáticas en lista de espera para ingenieros agrónomos, clientes y agricultores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,388 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Phase 3: Hardened Global Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        request.auth.token.email == 'hugojaviernoguerascholler1334@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidTimeHHMM(val) {
+      return val is string &&
+        val.size() == 5 &&
+        val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidDateISO(val) {
+      return val is string &&
+        val.size() == 10 &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidPhone(val) {
+      return val is string &&
+        val.size() <= 30 &&
+        val.matches('^[0-9+()\\-\\s]*$');
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // ------------------------------------------------------------------
+    // Phase 2/4: Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidWorkDays(days) {
+      return days is list &&
+        days.size() <= 7 &&
+        (days.size() == 0 || (days[0] is int && days[0] >= 0 && days[0] <= 6));
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'agronomistName', 'specialty', 'coverageZone',
+          'workDays', 'workStart', 'workEnd', 'lunchBreakEnabled',
+          'lunchStart', 'lunchEnd', 'slotDurationMinutes',
+          'autoPromoteEnabled', 'prioritizeEmergencies', 'maxWaitDays',
+          'whatsappTemplate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'agronomistName', 'specialty', 'coverageZone',
+          'workDays', 'workStart', 'workEnd', 'lunchBreakEnabled',
+          'lunchStart', 'lunchEnd', 'slotDurationMinutes',
+          'autoPromoteEnabled', 'prioritizeEmergencies', 'maxWaitDays',
+          'whatsappTemplate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidString(data.agronomistName, 1, 100) &&
+        isValidString(data.specialty, 0, 120) &&
+        isValidString(data.coverageZone, 0, 120) &&
+        isValidWorkDays(data.workDays) &&
+        isValidTimeHHMM(data.workStart) &&
+        isValidTimeHHMM(data.workEnd) &&
+        data.lunchBreakEnabled is bool &&
+        isValidTimeHHMM(data.lunchStart) &&
+        isValidTimeHHMM(data.lunchEnd) &&
+        data.slotDurationMinutes is int &&
+        data.slotDurationMinutes in [30, 45, 60, 90, 120] &&
+        data.autoPromoteEnabled is bool &&
+        data.prioritizeEmergencies is bool &&
+        data.maxWaitDays is int &&
+        data.maxWaitDays >= 1 && data.maxWaitDays <= 60 &&
+        isValidString(data.whatsappTemplate, 0, 600) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFarmer(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'farmName', 'cropType', 'hectares',
+          'zone', 'phone', 'email', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'farmName', 'cropType', 'hectares',
+          'zone', 'phone', 'email', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.farmName, 1, 120) &&
+        isValidString(data.cropType, 1, 60) &&
+        (data.hectares is int || data.hectares is float) &&
+        data.hectares >= 0 && data.hectares <= 100000 &&
+        isValidString(data.zone, 0, 120) &&
+        isValidPhone(data.phone) &&
+        isValidString(data.email, 0, 120) &&
+        isValidString(data.notes, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'ownerId', 'farmerId', 'farmerName', 'farmName', 'cropType',
+          'phone', 'serviceType', 'date', 'timeSlot', 'durationMinutes',
+          'status', 'notes', 'autoAssigned', 'fromWaitlistId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'farmerId', 'farmerName', 'farmName', 'cropType',
+          'phone', 'serviceType', 'date', 'timeSlot', 'durationMinutes',
+          'status', 'notes', 'autoAssigned', 'fromWaitlistId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.farmerId) &&
+        isValidString(data.farmerName, 1, 100) &&
+        isValidString(data.farmName, 1, 120) &&
+        isValidString(data.cropType, 1, 60) &&
+        isValidPhone(data.phone) &&
+        isValidString(data.serviceType, 1, 80) &&
+        isValidDateISO(data.date) &&
+        isValidTimeHHMM(data.timeSlot) &&
+        data.durationMinutes is int &&
+        data.durationMinutes >= 15 && data.durationMinutes <= 240 &&
+        data.status in ['confirmada', 'completada', 'cancelada'] &&
+        isValidString(data.notes, 0, 500) &&
+        data.autoAssigned is bool &&
+        isValidString(data.fromWaitlistId, 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaitlistEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'farmerId', 'farmerName', 'farmName', 'cropType',
+          'phone', 'serviceType', 'preferredDate', 'timeWindow',
+          'priority', 'flexibleDays', 'status', 'assignedAppointmentId',
+          'assignedDate', 'assignedTime', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'farmerId', 'farmerName', 'farmName', 'cropType',
+          'phone', 'serviceType', 'preferredDate', 'timeWindow',
+          'priority', 'flexibleDays', 'status', 'assignedAppointmentId',
+          'assignedDate', 'assignedTime', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.farmerId) &&
+        isValidString(data.farmerName, 1, 100) &&
+        isValidString(data.farmName, 1, 120) &&
+        isValidString(data.cropType, 1, 60) &&
+        isValidPhone(data.phone) &&
+        isValidString(data.serviceType, 1, 80) &&
+        isValidDateISO(data.preferredDate) &&
+        data.timeWindow in ['cualquiera', 'manana', 'tarde'] &&
+        data.priority in ['alta', 'normal', 'flexible'] &&
+        data.flexibleDays is int &&
+        data.flexibleDays >= 0 && data.flexibleDays <= 60 &&
+        data.status in ['esperando', 'asignada', 'expirada'] &&
+        isValidString(data.assignedAppointmentId, 0, 128) &&
+        isValidString(data.assignedDate, 0, 10) &&
+        isValidString(data.assignedTime, 0, 5) &&
+        isValidString(data.notes, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function farmerBelongsToOwner(farmerId, ownerId) {
+      return existsAfter(/databases/$(database)/documents/farmers/$(farmerId)) &&
+        getAfter(/databases/$(database)/documents/farmers/$(farmerId)).data.ownerId == ownerId;
+    }
+
+    function linkedAppointmentValid(apptId, ownerId, farmerId) {
+      return existsAfter(/databases/$(database)/documents/appointments/$(apptId)) &&
+        getAfter(/databases/$(database)/documents/appointments/$(apptId)).data.ownerId == ownerId &&
+        getAfter(/databases/$(database)/documents/appointments/$(apptId)).data.farmerId == farmerId;
+    }
+
+    // ------------------------------------------------------------------
+    // /settings/{ownerId}
+    // ------------------------------------------------------------------
+    match /settings/{ownerId} {
+      allow get: if isValidId(ownerId) && (isOwner(ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(ownerId) &&
+        isValidSettings(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(ownerId) &&
+        isValidSettings(incoming()) &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'agronomistName', 'specialty', 'coverageZone', 'workDays',
+          'workStart', 'workEnd', 'lunchBreakEnabled', 'lunchStart',
+          'lunchEnd', 'slotDurationMinutes', 'autoPromoteEnabled',
+          'prioritizeEmergencies', 'maxWaitDays', 'whatsappTemplate',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /farmers/{farmerId} (PII strictly restricted to owner / admin)
+    // ------------------------------------------------------------------
+    match /farmers/{farmerId} {
+      allow get: if isValidId(farmerId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(farmerId) &&
+        isValidFarmer(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(farmerId) &&
+        isValidFarmer(incoming()) &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'farmName', 'cropType', 'hectares', 'zone',
+          'phone', 'email', 'notes', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() &&
+        isValidId(farmerId) &&
+        (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // /appointments/{appointmentId}
+    // ------------------------------------------------------------------
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        farmerBelongsToOwner(incoming().farmerId, request.auth.uid);
+
+      allow update: if isVerified() &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming()) &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().farmerId == existing().farmerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Terminal State Locking: only confirmada appointments may transition
+            existing().status == 'confirmada' &&
+            (
+              // Action: Reschedule or edit notes/service
+              (incoming().status == 'confirmada' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'date', 'timeSlot', 'durationMinutes', 'serviceType', 'notes',
+                  'farmerName', 'farmName', 'cropType', 'phone', 'updatedAt'
+                ])) ||
+              // Action: Complete or cancel appointment
+              (incoming().status in ['completada', 'cancelada'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'notes', 'updatedAt'
+                ]))
+            )
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(appointmentId) &&
+        (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // /waitlist/{entryId}
+    // ------------------------------------------------------------------
+    match /waitlist/{entryId} {
+      allow get: if isValidId(entryId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(entryId) &&
+        isValidWaitlistEntry(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'esperando' &&
+        incoming().assignedAppointmentId == '' &&
+        incoming().assignedDate == '' &&
+        incoming().assignedTime == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        farmerBelongsToOwner(incoming().farmerId, request.auth.uid);
+
+      allow update: if isVerified() &&
+        isValidId(entryId) &&
+        isValidWaitlistEntry(incoming()) &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().farmerId == existing().farmerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Terminal State Locking: only esperando entries may transition
+            existing().status == 'esperando' &&
+            (
+              // Action: Update preference, priority, or notes
+              (incoming().status == 'esperando' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'preferredDate', 'timeWindow', 'priority', 'flexibleDays',
+                  'serviceType', 'notes', 'farmerName', 'farmName',
+                  'cropType', 'phone', 'updatedAt'
+                ])) ||
+              // Action: Atomic promotion to an appointment (ownerId & farmerId verified via getAfter)
+              (incoming().status == 'asignada' &&
+                isValidId(incoming().assignedAppointmentId) &&
+                isValidDateISO(incoming().assignedDate) &&
+                isValidTimeHHMM(incoming().assignedTime) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'assignedAppointmentId', 'assignedDate',
+                  'assignedTime', 'updatedAt'
+                ]) &&
+                linkedAppointmentValid(incoming().assignedAppointmentId, existing().ownerId, existing().farmerId)) ||
+              // Action: Expire / withdraw waitlist entry
+              (incoming().status == 'expirada' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'notes', 'updatedAt'
+                ]))
+            )
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(entryId) &&
+        (isOwner(existing().ownerId) || isAdmin());
+    }
+  }
+}
